@@ -128,7 +128,13 @@ func (g *Game) Update() error {
 				g.cameraX = float64(g.player.X * TileSize)
 				g.cameraY = float64(g.player.Y * TileSize)
 				g.player.SpendStamina(staminaCostMove)
-			} else if o.Type.Destructable {
+			} else if o.Type.Destructable || o.Type.MaxHP > 0 {
+				offsetX := float64(ScreenW/2) - g.cameraX
+				offsetY := float64(ScreenH/2) - g.cameraY
+				ox := float32(float64(o.X*TileSize)+offsetX) + float32(TileSize)/2
+				oy := float32(float64(o.Y*TileSize)+offsetY) + float32(TileSize)/2
+				g.particles.SpawnDebris(ox, oy, 7, g.rng)
+
 				dmg := calcPlayerDamage(
 					g.player.EffectiveAttack(), g.player.WeaponPower(), g.player.WeaponSpeed(),
 					g.player.EffectiveAgility(), g.player.Level, 0, g.rng,
@@ -139,6 +145,7 @@ func (g *Game) Update() error {
 				o.HP -= dmg
 				if o.HP <= 0 {
 					o.Destroyed = true
+					g.particles.SpawnDebris(ox, oy, 14, g.rng)
 					if o.Type.Loot != nil {
 						for _, item := range o.Type.Loot(g.rng) {
 							g.potions = append(g.potions, &Potion{X: o.X, Y: o.Y, Item: item})

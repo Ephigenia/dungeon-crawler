@@ -13,7 +13,8 @@ import (
 	"golang.org/x/image/font/opentype"
 )
 
-const objectSpawnChance = 25 // percent chance per room
+const objectSpawnChance = 75 // percent chance per room
+const maxObjectsPerRoom = 3  // max objects spawned when a room rolls to spawn objects
 
 // New creates a new game with a generated dungeon.
 func New(assets fs.FS) *Game {
@@ -103,14 +104,26 @@ func (g *Game) resetEntities(d *dungeon.Dungeon) {
 	g.objects = g.objects[:0]
 	for _, room := range d.Rooms {
 		if g.rng.Intn(100) < objectSpawnChance {
-			cx, cy := room.Center()
-			if d.IsWalkable(cx, cy) {
-				g.objects = append(g.objects, newObject(cx, cy, g.rng))
+			spawnTiles := roomWalkableTiles(d, room)
+			if len(spawnTiles) == 0 {
+				continue
+			}
+
+			g.rng.Shuffle(len(spawnTiles), func(i, j int) {
+				spawnTiles[i], spawnTiles[j] = spawnTiles[j], spawnTiles[i]
+			})
+
+			spawnCount := 1 + g.rng.Intn(maxObjectsPerRoom)
+			if spawnCount > len(spawnTiles) {
+				spawnCount = len(spawnTiles)
+			}
+
+			for i := 0; i < spawnCount; i++ {
+				x, y := spawnTiles[i][0], spawnTiles[i][1]
+				g.objects = append(g.objects, newObject(x, y, g.rng))
 			}
 		}
 	}
-
-
 
 	g.potions = g.potions[:0]
 	for _, room := range d.Rooms {
@@ -128,6 +141,19 @@ func (g *Game) resetEntities(d *dungeon.Dungeon) {
 			}
 		}
 	}
+}
+
+// roomWalkableTiles returns all walkable tiles inside a room.
+func roomWalkableTiles(d *dungeon.Dungeon, room dungeon.Room) [][2]int {
+	out := make([][2]int, 0, room.W*room.H)
+	for y := room.Y; y < room.Y+room.H; y++ {
+		for x := room.X; x < room.X+room.W; x++ {
+			if d.IsWalkable(x, y) {
+				out = append(out, [2]int{x, y})
+			}
+		}
+	}
+	return out
 }
 
 // shelfCandidates returns floor tiles inside room that are adjacent to a wall

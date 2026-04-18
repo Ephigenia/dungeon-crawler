@@ -72,6 +72,7 @@ var (
 	ObjectTypeCrate = &ObjectType{
 		Name:                  "Crate",
 		MaxHP:                 23,
+		Destructable:          true,
 		ImagePath:             "assets/map/crate.png",
 		DestroyedImagePath:    "assets/map/debris1.png",
 		WalkableWhenDestroyed: true,
@@ -98,6 +99,7 @@ var (
 	ObjectTypeTable = &ObjectType{
 		Name:                  "Table",
 		MaxHP:                 90,
+		Destructable:          true,
 		ImagePath:             "assets/map/table1.png",
 		DestroyedImagePath:    "assets/map/debris1.png",
 		WalkableWhenDestroyed: true,
@@ -110,16 +112,28 @@ var (
 		WalkableWhenDestroyed: true,
 	}
 	ObjectTypeBones = &ObjectType{
-		Name:             "Bones",
+		Name:             "Bones1",
 		PassableByPlayer: true,
 		PassableByEnemy:  true,
 		ImagePath:        "assets/map/bones1.png",
 	}
 	ObjectTypeBones2 = &ObjectType{
-		Name:             "Bones",
+		Name:             "Bones2",
 		PassableByPlayer: true,
 		PassableByEnemy:  true,
 		ImagePath:        "assets/map/bones2.png",
+	}
+	ObjectTypeDebris1 = &ObjectType{
+		Name:             "Debris1",
+		PassableByPlayer: true,
+		PassableByEnemy:  true,
+		ImagePath:        "assets/map/debris1.png",
+	}
+	ObjectTypeDebris2 = &ObjectType{
+		Name:             "Debris2",
+		PassableByPlayer: true,
+		PassableByEnemy:  true,
+		ImagePath:        "assets/map/debris2.png",
 	}
 )
 

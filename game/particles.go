@@ -11,8 +11,8 @@ import (
 
 // particle is a single pixel with velocity and remaining lifetime.
 type particle struct {
-	x, y   float32
-	vx, vy float32
+	x, y    float32
+	vx, vy  float32
 	life    int // frames remaining
 	maxLife int
 	r, g, b uint8
@@ -31,8 +31,8 @@ func (ps *ParticleSystem) SpawnParticles(worldX, worldY float32, count int, r, g
 		life := 18 + rng.Intn(14)
 		ps.particles = append(ps.particles, particle{
 			x: worldX, y: worldY,
-			vx: float32(math.Cos(angle)) * speed,
-			vy: float32(math.Sin(angle)) * speed,
+			vx:   float32(math.Cos(angle)) * speed,
+			vy:   float32(math.Sin(angle)) * speed,
 			life: life, maxLife: life,
 			r: r, g: g, b: b,
 		})
@@ -42,6 +42,11 @@ func (ps *ParticleSystem) SpawnParticles(worldX, worldY float32, count int, r, g
 // SpawnBlood emits count red pixels bursting outward from (worldX, worldY).
 func (ps *ParticleSystem) SpawnBlood(worldX, worldY float32, count int, rng *rand.Rand) {
 	ps.SpawnParticles(worldX, worldY, count, 200, 30, 30, rng)
+}
+
+// SpawnDebris emits count brown pixels bursting outward from (worldX, worldY).
+func (ps *ParticleSystem) SpawnDebris(worldX, worldY float32, count int, rng *rand.Rand) {
+	ps.SpawnParticles(worldX, worldY, count, 130, 90, 45, rng)
 }
 
 // Update advances all particles and removes dead ones.
