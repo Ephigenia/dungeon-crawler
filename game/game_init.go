@@ -74,6 +74,7 @@ func New(assets fs.FS) *Game {
 	loadItemImages(assets)
 	loadEnemyImages(assets)
 	loadObjectImages(assets)
+	g.depthBuf = make([]float64, ScreenW)
 	g.resetEntities(d)
 	return g
 }
@@ -90,7 +91,10 @@ func (g *Game) resetEntities(d *dungeon.Dungeon) {
 		g.player = newPlayer(startX, startY)
 	} else {
 		g.player.X, g.player.Y = startX, startY
+		g.player.PosX, g.player.PosY = float64(startX)+0.5, float64(startY)+0.5
+		g.player.Dir = 0
 	}
+	g.player.PosX, g.player.PosY = float64(startX)+0.5, float64(startY)+0.5
 	g.cameraX = float64(startX * TileSize)
 	g.cameraY = float64(startY * TileSize)
 

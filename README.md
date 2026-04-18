@@ -1,6 +1,6 @@
 # Dungeon Crawler
 
-A tile-based 2D dungeon crawler written in Go using [Ebitengine](https://ebitengine.org/). Combines bump-attack combat with procedural dungeon generation and a full RPG inventory/equipment system.
+A first-person 3D dungeon crawler (raycast-style) written in Go using [Ebitengine](https://ebitengine.org/). Combines directional melee combat with procedural dungeon generation and a full RPG inventory/equipment system.
 
 Dungeons are **procedurally generated** using a rooms-and-corridors algorithm: random rectangular rooms are placed and connected by L-shaped corridors. Every run produces a different layout.
 
@@ -19,11 +19,13 @@ make build && ./dungeon-crawler
 ### World
 | Key | Action |
 |-----|--------|
-| `WASD` / Arrow keys | Move one tile |
+| `W` / `S` / `A` / `D` | Move forward / backward / strafe left / strafe right |
+| `Arrow Left` / `Arrow Right` or `Q` / `E` | Turn left / right |
+| `Space` | Attack the enemy directly in front |
 | `P` | Pick up item at current position |
 | `O` | Open chest/object on adjacent tile |
 | `R` | Generate a new dungeon |
-| `Q` | Quit |
+| `Esc` | Quit |
 
 ### Inventory (`I` to open/close)
 | Key | Action |
@@ -67,7 +69,7 @@ Equipment bonuses are **never** baked into the base stats. Each effective stat i
 
 ## Combat
 
-Combat is triggered by **bumping into an enemy** (moving onto its tile). The enemy retaliates immediately if it survives.
+Combat is triggered by moving into an enemy tile or pressing **Space** while facing an adjacent enemy. The enemy retaliates immediately if it survives.
 
 ### Player → Enemy
 ```

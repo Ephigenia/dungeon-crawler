@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -25,7 +26,7 @@ func (g *Game) Update() error {
 			}
 		}
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyQ) {
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		return ebiten.Termination
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyI) {
@@ -40,44 +41,38 @@ func (g *Game) Update() error {
 		return nil
 	}
 
-	up := ebiten.IsKeyPressed(ebiten.KeyArrowUp) || ebiten.IsKeyPressed(ebiten.KeyW)
-	down := ebiten.IsKeyPressed(ebiten.KeyArrowDown) || ebiten.IsKeyPressed(ebiten.KeyS)
-	left := ebiten.IsKeyPressed(ebiten.KeyArrowLeft) || ebiten.IsKeyPressed(ebiten.KeyA)
-	right := ebiten.IsKeyPressed(ebiten.KeyArrowRight) || ebiten.IsKeyPressed(ebiten.KeyD)
-
-	if up {
-		g.holdFramesUp++
-	} else {
-		g.holdFramesUp = 0
+	if ebiten.IsKeyPressed(ebiten.KeyArrowLeft) || ebiten.IsKeyPressed(ebiten.KeyQ) {
+		g.player.Dir -= cameraTurnStep
 	}
-	if down {
-		g.holdFramesDown++
-	} else {
-		g.holdFramesDown = 0
-	}
-	if left {
-		g.holdFramesLeft++
-	} else {
-		g.holdFramesLeft = 0
-	}
-	if right {
-		g.holdFramesRight++
-	} else {
-		g.holdFramesRight = 0
+	if ebiten.IsKeyPressed(ebiten.KeyArrowRight) || ebiten.IsKeyPressed(ebiten.KeyE) {
+		g.player.Dir += cameraTurnStep
 	}
 
-	dx, dy := 0, 0
-	if g.shouldMove(g.holdFramesUp) {
-		dy = -1
+	forward := 0.0
+	strafe := 0.0
+	if ebiten.IsKeyPressed(ebiten.KeyW) || ebiten.IsKeyPressed(ebiten.KeyArrowUp) {
+		forward += 1
 	}
-	if g.shouldMove(g.holdFramesDown) {
-		dy = 1
+	if ebiten.IsKeyPressed(ebiten.KeyS) || ebiten.IsKeyPressed(ebiten.KeyArrowDown) {
+		forward -= 1
 	}
-	if g.shouldMove(g.holdFramesLeft) {
-		dx = -1
+	if ebiten.IsKeyPressed(ebiten.KeyA) {
+		strafe -= 1
 	}
-	if g.shouldMove(g.holdFramesRight) {
-		dx = 1
+	if ebiten.IsKeyPressed(ebiten.KeyD) {
+		strafe += 1
+	}
+
+	if forward != 0 || strafe != 0 {
+		dirX, dirY := math.Cos(g.player.Dir), math.Sin(g.player.Dir)
+		rightX, rightY := -dirY, dirX
+		moveX := (dirX*forward + rightX*strafe) * cameraMoveStep
+		moveY := (dirY*forward + rightY*strafe) * cameraMoveStep
+		g.movePlayer(moveX, moveY)
+	}
+
+	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
+		g.attackAhead()
 	}
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyR) {
@@ -97,19 +92,53 @@ func (g *Game) Update() error {
 		}
 	}
 
-	if dx != 0 || dy != 0 {
-		nx, ny := g.player.X+dx, g.player.Y+dy
-		if e := g.enemyAt(nx, ny); e != nil {
-			g.resolveCombat(e)
-		} else if g.dungeon.IsWalkable(nx, ny) {
-			if o := g.objectAt(nx, ny); o == nil || o.Type.PassableByPlayer {
-				g.player.X, g.player.Y = nx, ny
-				g.cameraX = float64(g.player.X * TileSize)
-				g.cameraY = float64(g.player.Y * TileSize)
-			}
-		}
-	}
+	g.player.X, g.player.Y = int(g.player.PosX), int(g.player.PosY)
+	g.cameraX = g.player.PosX * TileSize
+	g.cameraY = g.player.PosY * TileSize
 	return nil
+}
+
+func (g *Game) movePlayer(dx, dy float64) {
+	if dx != 0 {
+		g.tryMoveAxis(dx, 0)
+	}
+	if dy != 0 {
+		g.tryMoveAxis(0, dy)
+	}
+}
+
+func (g *Game) tryMoveAxis(dx, dy float64) {
+	nx := g.player.PosX + dx
+	ny := g.player.PosY + dy
+	fromX, fromY := int(g.player.PosX), int(g.player.PosY)
+	toX, toY := int(nx), int(ny)
+
+	if (toX != fromX || toY != fromY) && g.enemyAt(toX, toY) != nil {
+		g.resolveCombat(g.enemyAt(toX, toY))
+		return
+	}
+	if !g.canEnterTile(toX, toY) {
+		return
+	}
+
+	g.player.PosX = nx
+	g.player.PosY = ny
+}
+
+func (g *Game) canEnterTile(x, y int) bool {
+	if !g.dungeon.IsWalkable(x, y) {
+		return false
+	}
+	o := g.objectAt(x, y)
+	return o == nil || o.Type.PassableByPlayer
+}
+
+func (g *Game) attackAhead() {
+	fx := int(g.player.PosX + math.Cos(g.player.Dir)*0.9)
+	fy := int(g.player.PosY + math.Sin(g.player.Dir)*0.9)
+	if e := g.enemyAt(fx, fy); e != nil {
+		g.resolveCombat(e)
+	}
 }
 
 // resolveCombat handles a bump attack between the player and an enemy.
@@ -269,4 +298,3 @@ func (g *Game) shouldMove(holdFrames int) bool {
 	}
 	return (holdFrames-repeatDelayFrames)%repeatIntervalFrames == 0
 }
-

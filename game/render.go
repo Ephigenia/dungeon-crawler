@@ -4,12 +4,22 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
+	"sort"
 
 	"github.com/ephigenia/ebit-engine-game-1/dungeon"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
+
+type worldSprite struct {
+	X, Y      float64
+	BaseScale float64
+	Image     *ebiten.Image
+	Tint      color.RGBA
+	Distance  float64
+}
 
 // Draw renders the dungeon, entities, HUD, and any open UI overlays.
 func (g *Game) Draw(screen *ebiten.Image) {
@@ -28,114 +38,199 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	}
 }
 
-// drawWorld renders dungeon tiles, pickups, enemies, and the player.
+// drawWorld renders a first-person 3D view using raycasting.
 func (g *Game) drawWorld(screen *ebiten.Image) {
-	if g.wallTiles[0] == nil {
-		for i := 0; i < 16; i++ {
-			g.wallTiles[i] = g.tilemap.Sprite(i)
-		}
-		for i := 0; i < 9; i++ {
-			g.floorTiles[i] = g.floormap.Sprite(i)
-		}
+	vector.DrawFilledRect(screen, 0, 0, ScreenW, ScreenH/2, color.RGBA{20, 24, 34, 255}, false)
+	vector.DrawFilledRect(screen, 0, ScreenH/2, ScreenW, ScreenH/2, color.RGBA{42, 36, 28, 255}, false)
+
+	if len(g.depthBuf) != ScreenW {
+		g.depthBuf = make([]float64, ScreenW)
 	}
 
-	offsetX := float64(ScreenW/2) - g.cameraX
-	offsetY := float64(ScreenH/2) - g.cameraY
+	posX, posY := g.player.PosX, g.player.PosY
+	dirX, dirY := math.Cos(g.player.Dir), math.Sin(g.player.Dir)
+	planeMag := math.Tan(cameraFOV / 2)
+	planeX, planeY := -dirY*planeMag, dirX*planeMag
 
-	startTileX := int((-offsetX) / TileSize)
-	startTileY := int((-offsetY) / TileSize)
-	endTileX := startTileX + ScreenW/TileSize + 2
-	endTileY := startTileY + ScreenH/TileSize + 2
+	for x := 0; x < ScreenW; x++ {
+		cameraX := 2*float64(x)/float64(ScreenW) - 1
+		rayDirX := dirX + planeX*cameraX
+		rayDirY := dirY + planeY*cameraX
 
-	var op ebiten.DrawImageOptions
-	for ty := startTileY; ty <= endTileY; ty++ {
-		for tx := startTileX; tx <= endTileX; tx++ {
-			t := g.dungeon.At(tx, ty)
-			px := float64(tx*TileSize) + offsetX
-			py := float64(ty*TileSize) + offsetY
-			op.GeoM.Reset()
-			op.GeoM.Translate(px, py)
-			if t == dungeon.Wall {
-				const maskUp, maskLeft, maskRight, maskDown = 1, 2, 4, 8
-				mask := 0
-				if g.dungeon.At(tx, ty-1) == dungeon.Wall {
-					mask |= maskUp
-				}
-				if g.dungeon.At(tx-1, ty) == dungeon.Wall {
-					mask |= maskLeft
-				}
-				if g.dungeon.At(tx+1, ty) == dungeon.Wall {
-					mask |= maskRight
-				}
-				if g.dungeon.At(tx, ty+1) == dungeon.Wall {
-					mask |= maskDown
-				}
-				screen.DrawImage(g.wallTiles[mask], &op)
+		mapX, mapY := int(posX), int(posY)
+
+		deltaDistX := math.Inf(1)
+		if rayDirX != 0 {
+			deltaDistX = math.Abs(1.0 / rayDirX)
+		}
+		deltaDistY := math.Inf(1)
+		if rayDirY != 0 {
+			deltaDistY = math.Abs(1.0 / rayDirY)
+		}
+
+		var stepX, stepY int
+		var sideDistX, sideDistY float64
+		if rayDirX < 0 {
+			stepX = -1
+			sideDistX = (posX - float64(mapX)) * deltaDistX
+		} else {
+			stepX = 1
+			sideDistX = (float64(mapX) + 1.0 - posX) * deltaDistX
+		}
+		if rayDirY < 0 {
+			stepY = -1
+			sideDistY = (posY - float64(mapY)) * deltaDistY
+		} else {
+			stepY = 1
+			sideDistY = (float64(mapY) + 1.0 - posY) * deltaDistY
+		}
+
+		hitSide := 0
+		for {
+			if sideDistX < sideDistY {
+				sideDistX += deltaDistX
+				mapX += stepX
+				hitSide = 0
 			} else {
-				idx := ((tx * 2741) ^ (ty * 1543)) % 9
-				screen.DrawImage(g.floorTiles[idx], &op)
+				sideDistY += deltaDistY
+				mapY += stepY
+				hitSide = 1
+			}
+			if g.dungeon.At(mapX, mapY) == dungeon.Wall {
+				break
 			}
 		}
+
+		perpWallDist := 0.0
+		if hitSide == 0 {
+			perpWallDist = (float64(mapX) - posX + float64(1-stepX)/2.0) / rayDirX
+		} else {
+			perpWallDist = (float64(mapY) - posY + float64(1-stepY)/2.0) / rayDirY
+		}
+		if perpWallDist <= 0.0001 {
+			perpWallDist = 0.0001
+		}
+		g.depthBuf[x] = perpWallDist
+
+		lineHeight := int(float64(ScreenH) / perpWallDist)
+		drawStart := -lineHeight/2 + ScreenH/2
+		if drawStart < 0 {
+			drawStart = 0
+		}
+		drawEnd := lineHeight/2 + ScreenH/2
+		if drawEnd >= ScreenH {
+			drawEnd = ScreenH - 1
+		}
+
+		shade := uint8(210)
+		if hitSide == 1 {
+			shade = 160
+		}
+		fog := math.Min(perpWallDist/18.0, 0.7)
+		col := color.RGBA{
+			R: uint8(float64(shade) * (1.0 - fog)),
+			G: uint8(float64(shade) * 0.95 * (1.0 - fog)),
+			B: uint8(float64(shade) * 0.8 * (1.0 - fog)),
+			A: 255,
+		}
+		vector.DrawFilledRect(screen, float32(x), float32(drawStart), 1, float32(drawEnd-drawStart), col, false)
 	}
 
-	const pickupSize = 16
-	for _, p := range g.potions {
-		if p.Taken {
-			continue
-		}
-		px := float32(float64(p.X*TileSize) + offsetX + float64(TileSize-pickupSize)/2)
-		py := float32(float64(p.Y*TileSize) + offsetY + float64(TileSize-pickupSize)/2)
-		drawItemSprite(screen, p.Item, px, py, pickupSize, 0)
-	}
+	g.drawWorldSprites(screen, dirX, dirY, planeX, planeY)
+	vector.DrawFilledRect(screen, ScreenW/2-1, ScreenH/2-8, 2, 16, color.RGBA{240, 240, 220, 190}, false)
+	vector.DrawFilledRect(screen, ScreenW/2-8, ScreenH/2-1, 16, 2, color.RGBA{240, 240, 220, 190}, false)
+}
 
-	for _, o := range g.objects {
-		ox := float64(o.X*TileSize) + offsetX
-		oy := float64(o.Y*TileSize) + offsetY
-		switch {
-		case o.Type.UsesSpritesheet && g.objectImg != nil:
-			col := o.spritesheetCol()
-			row := o.Type.SpritesheetRow
-			src := g.objectImg.SubImage(image.Rect(col*16, row*16, col*16+16, row*16+16)).(*ebiten.Image)
-			op.GeoM.Reset()
-			op.GeoM.Translate(ox, oy)
-			screen.DrawImage(src, &op)
-		case o.Type.Image != nil:
-			iw, ih := o.Type.Image.Bounds().Dx(), o.Type.Image.Bounds().Dy()
-			op.GeoM.Reset()
-			op.GeoM.Scale(float64(TileSize)/float64(iw), float64(TileSize)/float64(ih))
-			op.GeoM.Translate(ox, oy)
-			screen.DrawImage(o.Type.Image, &op)
-		default:
-			vector.DrawFilledRect(screen, float32(ox)+1, float32(oy)+1, TileSize-2, TileSize-2, o.Type.FallbackColor, false)
-		}
-	}
+func (g *Game) drawWorldSprites(screen *ebiten.Image, dirX, dirY, planeX, planeY float64) {
+	sprites := make([]worldSprite, 0, len(g.enemies)+len(g.objects)+len(g.potions))
 
 	for _, e := range g.enemies {
 		if !e.IsAlive() {
 			continue
 		}
-		ex := float64(e.X*TileSize) + offsetX + float64(TileSize-PlayerSize)/2
-		ey := float64(e.Y*TileSize) + offsetY + float64(TileSize-PlayerSize)/2
-		eImg := g.enemyImg
+		img := g.enemyImg
 		if e.Type.Image != nil {
-			eImg = e.Type.Image
+			img = e.Type.Image
 		}
-		iw, ih := eImg.Bounds().Dx(), eImg.Bounds().Dy()
-		op.GeoM.Reset()
-		op.GeoM.Scale(float64(PlayerSize)/float64(iw), float64(PlayerSize)/float64(ih))
-		op.GeoM.Translate(ex, ey)
-		screen.DrawImage(eImg, &op)
-		drawStatBar(screen, float32(ex), float32(ey)+PlayerSize+1, PlayerSize, e.HP, e.Type.MaxHP,
-			color.RGBA{30, 30, 30, 200}, color.RGBA{224, 108, 117, 255})
+		sx, sy := float64(e.X)+0.5, float64(e.Y)+0.5
+		dx, dy := sx-g.player.PosX, sy-g.player.PosY
+		sprites = append(sprites, worldSprite{X: sx, Y: sy, BaseScale: 0.9, Image: img, Tint: color.RGBA{255, 255, 255, 255}, Distance: dx*dx + dy*dy})
 	}
 
-	playerPx := float64(g.player.X*TileSize) + offsetX + float64(TileSize-PlayerSize)/2
-	playerPy := float64(g.player.Y*TileSize) + offsetY + float64(TileSize-PlayerSize)/2
-	op.GeoM.Reset()
-	iw, ih := g.playerImg.Bounds().Dx(), g.playerImg.Bounds().Dy()
-	op.GeoM.Scale(float64(PlayerSize)/float64(iw), float64(PlayerSize)/float64(ih))
-	op.GeoM.Translate(playerPx, playerPy)
-	screen.DrawImage(g.playerImg, &op)
+	for _, o := range g.objects {
+		var img *ebiten.Image
+		switch {
+		case o.Type.UsesSpritesheet && g.objectImg != nil:
+			col := o.spritesheetCol()
+			row := o.Type.SpritesheetRow
+			img = g.objectImg.SubImage(image.Rect(col*16, row*16, col*16+16, row*16+16)).(*ebiten.Image)
+		case o.Type.Image != nil:
+			img = o.Type.Image
+		}
+		sx, sy := float64(o.X)+0.5, float64(o.Y)+0.5
+		dx, dy := sx-g.player.PosX, sy-g.player.PosY
+		sprites = append(sprites, worldSprite{X: sx, Y: sy, BaseScale: 0.95, Image: img, Tint: o.Type.FallbackColor, Distance: dx*dx + dy*dy})
+	}
+
+	for _, p := range g.potions {
+		if p.Taken {
+			continue
+		}
+		sx, sy := float64(p.X)+0.5, float64(p.Y)+0.5
+		dx, dy := sx-g.player.PosX, sy-g.player.PosY
+		sprites = append(sprites, worldSprite{X: sx, Y: sy, BaseScale: 0.55, Image: p.Item.Image, Tint: p.Item.Color, Distance: dx*dx + dy*dy})
+	}
+
+	sort.Slice(sprites, func(i, j int) bool {
+		return sprites[i].Distance > sprites[j].Distance
+	})
+
+	invDet := 1.0 / (planeX*dirY - dirX*planeY)
+	for _, s := range sprites {
+		spriteX, spriteY := s.X-g.player.PosX, s.Y-g.player.PosY
+		transformX := invDet * (dirY*spriteX - dirX*spriteY)
+		transformY := invDet * (-planeY*spriteX + planeX*spriteY)
+		if transformY <= 0.1 {
+			continue
+		}
+
+		screenX := int(float64(ScreenW) / 2.0 * (1 + transformX/transformY))
+		size := int(float64(ScreenH) / transformY * s.BaseScale)
+		if size <= 0 {
+			continue
+		}
+
+		drawStartX := screenX - size/2
+		drawEndX := screenX + size/2
+		if drawEndX < 0 || drawStartX >= ScreenW {
+			continue
+		}
+		midX := screenX
+		if midX < 0 {
+			midX = 0
+		}
+		if midX >= ScreenW {
+			midX = ScreenW - 1
+		}
+		if transformY >= g.depthBuf[midX] {
+			continue
+		}
+
+		drawStartY := ScreenH/2 - size/2
+		if drawStartY < 0 {
+			drawStartY = 0
+		}
+		img := s.Image
+		if img != nil {
+			op := &ebiten.DrawImageOptions{}
+			iw, ih := img.Bounds().Dx(), img.Bounds().Dy()
+			op.GeoM.Scale(float64(size)/float64(iw), float64(size)/float64(ih))
+			op.GeoM.Translate(float64(drawStartX), float64(drawStartY))
+			screen.DrawImage(img, op)
+		} else {
+			vector.DrawFilledRect(screen, float32(drawStartX), float32(drawStartY), float32(size), float32(size), s.Tint, false)
+		}
+	}
 }
 
 // drawHUD renders the player stats overlay in the top-left corner.

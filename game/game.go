@@ -2,6 +2,7 @@ package game
 
 import (
 	"image/color"
+	"math"
 	"math/rand"
 
 	"github.com/ephigenia/ebit-engine-game-1/dungeon"
@@ -14,6 +15,10 @@ const (
 	ScreenW    = 640
 	ScreenH    = 480
 	PlayerSize = 14
+
+	cameraFOV      = math.Pi / 3.0
+	cameraMoveStep = 0.08
+	cameraTurnStep = 0.05
 
 	repeatDelayFrames    = 8 // ~133ms before repeat starts
 	repeatIntervalFrames = 3 // move every 3 frames when holding
@@ -29,11 +34,12 @@ var (
 
 // Game implements ebiten.Game.
 type Game struct {
-	dungeon  *dungeon.Dungeon
-	player   *Player
-	enemies  []*Enemy
-	cameraX  float64
-	cameraY  float64
+	dungeon                                                       *dungeon.Dungeon
+	player                                                        *Player
+	enemies                                                       []*Enemy
+	cameraX                                                       float64
+	cameraY                                                       float64
+	depthBuf                                                      []float64
 	holdFramesUp, holdFramesDown, holdFramesLeft, holdFramesRight int
 
 	potions []*Potion
@@ -54,9 +60,9 @@ type Game struct {
 	floormap   *Spritesheet      // source for floor tiles (2×2 sheet)
 	wallTiles  [16]*ebiten.Image // autotile sprites indexed by neighbor mask (1=up,2=left,4=right,8=down)
 	floorTiles [9]*ebiten.Image  // lazily extracted on first draw
-	playerImg    *ebiten.Image
-	enemyImg     *ebiten.Image
-	objectImg    *ebiten.Image // shared spritesheet for animated chest types
+	playerImg  *ebiten.Image
+	enemyImg   *ebiten.Image
+	objectImg  *ebiten.Image // shared spritesheet for animated chest types
 }
 
 // Layout returns the logical screen size.

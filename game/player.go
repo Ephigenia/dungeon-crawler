@@ -16,6 +16,8 @@ const (
 // via EffectiveXxx() methods, which add the sum of all equipped-item bonuses.
 type Player struct {
 	X, Y         int
+	PosX, PosY   float64
+	Dir          float64
 	HP           int
 	BaseMaxHP    int
 	BaseAttack   int
@@ -32,6 +34,9 @@ func newPlayer(x, y int) *Player {
 	return &Player{
 		X:            x,
 		Y:            y,
+		PosX:         float64(x) + 0.5,
+		PosY:         float64(y) + 0.5,
+		Dir:          0,
 		HP:           30,
 		BaseMaxHP:    30,
 		BaseAttack:   5,
